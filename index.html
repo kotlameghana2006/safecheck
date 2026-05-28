@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SafeCheck | Phishing Link Scanner</title>
+    <link rel="stylesheet" href="style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+</head>
+<body>
+    <section id="login-page" class="login-page">
+        <div class="login-panel">
+            <h1>SafeCheck</h1>
+            <p class="login-copy">Scan links by sector and spot phishing pages before you open them.</p>
+
+            <label for="user">Username</label>
+            <input type="text" id="user" placeholder="Enter username" autocomplete="username">
+
+            <label for="pass">Password</label>
+            <input type="password" id="pass" placeholder="Enter password" autocomplete="current-password">
+
+            <p id="login-error" class="form-error hidden">Please enter username and password.</p>
+            <button class="primary-btn" onclick="handleLogin()">Login</button>
+        </div>
+    </section>
+
+    <section id="main-app" class="app-shell hidden">
+        <aside class="sidebar">
+            <div class="side-brand">
+                <div>
+                    <strong>SafeCheck</strong>
+                    <small>Threat Scanner</small>
+                </div>
+            </div>
+
+            <button id="home-nav" class="nav-item active" onclick="showSection('home')">Home</button>
+            <button id="verify-nav" class="nav-item" onclick="showSection('verify')">Verify Link</button>
+            <button id="dashboard-nav" class="nav-item" onclick="showSection('dashboard')">Dashboard</button>
+            <button id="awareness-nav" class="nav-item" onclick="showSection('awareness')">Awareness</button>
+            <button class="logout-btn" onclick="logout()">Logout</button>
+        </aside>
+
+        <main class="main-content">
+            <section id="home-sec" class="content-section">
+                <div class="hero-band">
+                    <p class="eyebrow">Real-time link checking</p>
+                    <h2>Choose a domain before scanning.</h2>
+                    <p>SafeCheck compares your URL with trusted websites and runs live DNS, SSL, HTTP, risky TLD, brand impersonation, and suspicious keyword checks.</p>
+                </div>
+
+                <div class="sector-grid">
+                    <button class="sector-card" onclick="openScanner('ecommerce')">
+                        <span class="sector-icon">EC</span>
+                        <strong>E-commerce</strong>
+                        <small>Amazon, Flipkart, Myntra, Meesho</small>
+                    </button>
+                    <button class="sector-card" onclick="openScanner('healthcare')">
+                        <span class="sector-icon">HC</span>
+                        <strong>Healthcare</strong>
+                        <small>Apollo Hospitals, Practo, Tata 1mg</small>
+                    </button>
+                    <button class="sector-card" onclick="openScanner('education')">
+                        <span class="sector-icon">ED</span>
+                        <strong>Education for Students</strong>
+                        <small>NPTEL, Coursera, Khan Academy</small>
+                    </button>
+                    <button class="sector-card" onclick="openScanner('government')">
+                        <span class="sector-icon">GV</span>
+                        <strong>Government</strong>
+                        <small>India Portal, DigiLocker, Passport Seva</small>
+                    </button>
+                </div>
+            </section>
+
+            <section id="verify-sec" class="content-section hidden">
+                <div class="scanner-head">
+                    <div>
+                        <p class="eyebrow">Selected domain</p>
+                        <h2 id="active-sector">Choose a domain</h2>
+                    </div>
+                    <button class="ghost-btn" onclick="showSection('home')">Change domain</button>
+                </div>
+
+                <div id="trusted-sites" class="trusted-sites"></div>
+
+                <div class="scan-box">
+                    <label for="urlInput">Paste link to scan</label>
+                    <div class="scan-row">
+                        <input type="text" id="urlInput" placeholder="https://example.com/login">
+                        <button class="primary-btn scan-btn" onclick="runScan()">Scan Now</button>
+                    </div>
+                </div>
+
+                <div id="result-display" class="hidden"></div>
+            </section>
+
+            <section id="dashboard-sec" class="content-section hidden">
+                <div class="scanner-head">
+                    <div>
+                        <p class="eyebrow">Scan dashboard</p>
+                        <h2>Recent analysis</h2>
+                    </div>
+                    <button class="ghost-btn" onclick="loadDashboard()">Refresh</button>
+                </div>
+
+                <div class="stats-grid">
+                    <div class="stat-card">
+                        <small>Total scans</small>
+                        <strong id="total-scans">0</strong>
+                    </div>
+                    <div class="stat-card">
+                        <small>Safe links</small>
+                        <strong id="safe-scans">0</strong>
+                    </div>
+                    <div class="stat-card">
+                        <small>Suspicious</small>
+                        <strong id="suspicious-scans">0</strong>
+                    </div>
+                    <div class="stat-card">
+                        <small>Phishing</small>
+                        <strong id="phishing-scans">0</strong>
+                    </div>
+                </div>
+
+                <div class="history-panel">
+                    <h3>Scanned links</h3>
+                    <div id="history-list" class="history-list"></div>
+                </div>
+            </section>
+
+            <section id="awareness-sec" class="content-section hidden">
+                <div class="hero-band">
+                    <p class="eyebrow">User awareness</p>
+                    <h2>Think before you click.</h2>
+                    <p>Most phishing attacks work by creating urgency. Slow down, check the domain, and never enter private details on links received through random messages.</p>
+                </div>
+
+                <div id="awareness-list" class="awareness-list"></div>
+            </section>
+        </main>
+    </section>
+
+    <script src="script.js"></script>
+</body>
+</html>
