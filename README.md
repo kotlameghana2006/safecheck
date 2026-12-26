@@ -2,7 +2,7 @@
 
 SafeCheck is a web app that checks whether a link, SMS, email or QR code may be a phishing attempt. It combines hand-written rules, live website checks and a machine learning model, and explains why a link was flagged.
 
-**Live demo:** add your link here after deploying
+**Live demo:** https://safecheck-4hvp.onrender.com
 
 ## Features
 - Scan a link and get **Safe**, **Suspicious** or **Phishing** with reasons
