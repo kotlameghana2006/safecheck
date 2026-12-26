@@ -573,3 +573,39 @@ input:focus {
         display: inline-block;
     }
 }
+
+.link-btn {
+    background: none;
+    border: none;
+    color: #2dd4bf;
+    cursor: pointer;
+    font: inherit;
+    margin-top: 14px;
+    width: 100%;
+}
+
+textarea {
+    width: 100%;
+    min-height: 120px;
+    padding: 14px;
+    margin: 8px 0 14px;
+    background: #0b141c;
+    color: #eef6f6;
+    border: 1px solid #2a3b47;
+    border-radius: 8px;
+    font: inherit;
+    resize: vertical;
+}
+
+textarea:focus {
+    outline: none;
+    border-color: #2dd4bf;
+}
+
+#report-btn {
+    margin: 12px 0;
+}
+
+#message-result {
+    margin: 14px 0;
+}

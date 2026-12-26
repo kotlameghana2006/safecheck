@@ -1,3 +1,6 @@
+// Local file uses the local server; a deployed site uses its own address
+const API = location.protocol === "file:" ? "http://127.0.0.1:5000" : "";
+
 const trustedSites = {
     ecommerce: [
         { name: "Amazon India", url: "https://www.amazon.in" },
@@ -31,32 +34,77 @@ function titleCase(value) {
         .join(" ");
 }
 
-function handleLogin() {
-    const user = document.getElementById("user").value.trim();
-    const pass = document.getElementById("pass").value.trim();
-    const error = document.getElementById("login-error");
+let signUpMode = false;
 
-    if (!user || !pass) {
-        error.classList.remove("hidden");
-        return;
+function showError(message) {
+    const error = document.getElementById("login-error");
+    error.textContent = message;
+    error.classList.toggle("hidden", !message);
+}
+
+function toggleAuthMode() {
+    signUpMode = !signUpMode;
+    showError("");
+    document.getElementById("confirm-group").classList.toggle("hidden", !signUpMode);
+    document.getElementById("auth-btn").textContent = signUpMode ? "Sign up" : "Sign in";
+    document.getElementById("auth-switch").textContent =
+        signUpMode ? "Already have an account? Sign in" : "New here? Create an account";
+}
+
+async function handleAuth() {
+    const username = document.getElementById("user").value.trim();
+    const password = document.getElementById("pass").value;
+
+    if (!username || !password) return showError("Please enter username and password.");
+    if (signUpMode && password !== document.getElementById("confirm").value) {
+        return showError("Passwords do not match.");
     }
 
-    error.classList.add("hidden");
+    try {
+        const response = await fetch(`${API}/${signUpMode ? "signup" : "signin"}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+        });
+        const data = await response.json();
+        if (!response.ok) return showError(data.error);
+
+        sessionStorage.setItem("token", data.token);
+        showApp();
+    } catch (error) {
+        showError("Server is not running. Start app.py and try again.");
+    }
+}
+
+function authHeader() {
+    return { "Authorization": `Bearer ${sessionStorage.getItem("token")}` };
+}
+
+function showApp() {
+    showError("");
+    ["user", "pass", "confirm"].forEach(id => document.getElementById(id).value = "");
     document.getElementById("login-page").classList.add("hidden");
     document.getElementById("main-app").classList.remove("hidden");
     loadDashboard();
     loadAwareness();
 }
 
-function logout() {
+function showLogin() {
+    sessionStorage.removeItem("token");
     selectedSector = "";
-    document.getElementById("user").value = "";
-    document.getElementById("pass").value = "";
     document.getElementById("urlInput").value = "";
-    document.getElementById("result-display").classList.add("hidden");
+    document.getElementById("result-display").className = "hidden";
     document.getElementById("main-app").classList.add("hidden");
     document.getElementById("login-page").classList.remove("hidden");
     showSection("home");
+}
+
+async function logout() {
+    try {
+        await fetch(`${API}/signout`, { method: "POST", headers: authHeader() });
+    } finally {
+        showLogin();
+    }
 }
 
 function showSection(id) {
@@ -94,6 +142,11 @@ function renderTrustedSites(sector) {
         .join("");
 }
 
+// Stops a pasted URL from being run as HTML
+function escapeHtml(value) {
+    return String(value).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
+
 function verdictClass(verdict) {
     if (verdict === "Safe") return "safe";
     if (verdict === "Phishing") return "phishing";
@@ -119,12 +172,13 @@ async function runScan() {
     result.innerHTML = "<strong>Scanning link...</strong><span>Checking domain, brand patterns, TLD, and URL structure.</span>";
 
     try {
-        const response = await fetch("http://127.0.0.1:5000/scan", {
+        const response = await fetch(`${API}/scan`, {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", ...authHeader() },
             body: JSON.stringify({ url, sector: selectedSector })
         });
 
+        if (response.status === 401) return showLogin();
         if (!response.ok) {
             throw new Error("Server error");
         }
@@ -141,12 +195,14 @@ async function runScan() {
                 <span class="verdict-pill">${data.verdict}</span>
                 <strong>${data.score}% risk score</strong>
             </div>
-            <p class="checked-url">${data.checked_url || url}</p>
+            <p class="checked-url">${escapeHtml(data.checked_url || url)}</p>
+            ${data.ml_probability == null ? "" : `<p>ML phishing estimate: <strong>${data.ml_probability}%</strong></p>`}
             <ul>
-                ${data.reasons.map(reason => `<li>${reason}</li>`).join("")}
+                ${data.reasons.map(reason => `<li>${escapeHtml(reason)}</li>`).join("")}
             </ul>
             ${official}
         `;
+        document.getElementById("urlInput").value = "";
         loadDashboard();
     } catch (error) {
         result.className = "result-card phishing";
@@ -168,7 +224,8 @@ async function loadDashboard() {
     if (!list) return;
 
     try {
-        const response = await fetch("http://127.0.0.1:5000/history");
+        const response = await fetch(`${API}/history`, { headers: authHeader() });
+        if (response.status === 401) return showLogin();
         const history = await response.json();
         const safe = history.filter(item => item.verdict === "Safe").length;
         const suspicious = history.filter(item => item.verdict === "Suspicious").length;
@@ -187,8 +244,8 @@ async function loadDashboard() {
         list.innerHTML = history.map(item => `
             <div class="history-row">
                 <div>
-                    <strong>${item.url}</strong>
-                    <small>${item.time} | ${titleCase(item.sector)}</small>
+                    <strong>${escapeHtml(item.url)}</strong>
+                    <small>${item.time} | ${escapeHtml(titleCase(item.sector))}</small>
                 </div>
                 <span class="history-badge ${verdictClass(item.verdict)}">${item.verdict} · ${item.score}%</span>
             </div>
@@ -203,7 +260,7 @@ async function loadAwareness() {
     if (!wrapper) return;
 
     try {
-        const response = await fetch("http://127.0.0.1:5000/awareness");
+        const response = await fetch(`${API}/awareness`);
         const data = await response.json();
         wrapper.innerHTML = data.tips.map((tip, index) => `
             <article class="awareness-card">
@@ -220,3 +277,6 @@ async function loadAwareness() {
         `;
     }
 }
+
+// Stay signed in after a page refresh
+if (sessionStorage.getItem("token")) showApp();

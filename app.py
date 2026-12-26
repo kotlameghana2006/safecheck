@@ -1,18 +1,32 @@
+import ipaddress
+import os
+import re
 import socket
 import ssl
-from collections import deque
 from datetime import datetime, timezone
 from difflib import SequenceMatcher
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from flask import Flask, jsonify, request
 from flask_cors import CORS
 
+from auth import auth, login_required
+from history import History
+from extras import add_domain_age, register_extras
+from features import RISKY_TLDS, SHORTENERS, SUSPICIOUS_WORDS, extract_features
+
 app = Flask(__name__)
 CORS(app)
+app.register_blueprint(auth)
 
-SCAN_HISTORY = deque(maxlen=30)
+MODEL = None
+if os.path.exists(os.path.join(os.path.dirname(__file__), "model.pkl")):
+    import joblib
+
+    MODEL = joblib.load(os.path.join(os.path.dirname(__file__), "model.pkl"))
+
+SCAN_HISTORY = History()
 
 SECTOR_RESOURCES = {
     "ecommerce": [
@@ -49,54 +63,19 @@ BRAND_KEYWORDS = {
     "nptel.ac.in": ["nptel"],
     "coursera.org": ["coursera", "coursera-free"],
     "khanacademy.org": ["khanacademy", "khan-academy"],
-    "india.gov.in": ["india-gov", "indiagov", "india"],
+    "india.gov.in": ["india-gov", "indiagov"],
     "digilocker.gov.in": ["digilocker", "digi-locker"],
     "passportindia.gov.in": ["passportindia", "passport-seva", "passportindia-gov"],
 }
 
-RISKY_TLDS = {
-    "zip",
-    "mov",
-    "xyz",
-    "top",
-    "click",
-    "country",
-    "stream",
-    "gq",
-    "tk",
-    "ml",
-    "cf",
-    "work",
-    "cam",
-    "rest",
-}
-
-SHORTENERS = {
-    "bit.ly",
-    "tinyurl.com",
-    "t.co",
-    "goo.gl",
-    "ow.ly",
-    "is.gd",
-    "cutt.ly",
-    "rebrand.ly",
-    "shorturl.at",
-}
-
-SUSPICIOUS_WORDS = {
-    "login",
-    "verify",
-    "secure",
-    "account",
-    "update",
-    "password",
-    "free",
-    "offer",
-    "gift",
-    "claim",
-    "refund",
-    "kyc",
-    "support",
+# Official domains that are protected but not listed under a sector
+OTHER_OFFICIAL = {
+    "amazon.com": ("Amazon", ["amazon"]),
+    "paytm.com": ("Paytm", ["paytm"]),
+    "sbi.bank.in": ("State Bank of India", ["sbi", "onlinesbi"]),
+    "onlinesbi.sbi": ("State Bank of India", []),
+    "hdfc.bank.in": ("HDFC Bank", ["hdfc", "hdfcbank"]),
+    "icici.bank.in": ("ICICI Bank", ["icici", "icicibank"]),
 }
 
 AWARENESS_TIPS = [
@@ -130,7 +109,7 @@ def is_ip_address(host):
 
 def registered_domain(host):
     parts = host.split(".")
-    if len(parts) >= 3 and parts[-2] in {"co", "ac", "gov", "nic", "edu"} and len(parts[-1]) == 2:
+    if len(parts) >= 3 and parts[-2] in {"co", "ac", "gov", "nic", "edu", "bank"} and len(parts[-1]) == 2:
         return ".".join(parts[-3:])
     if len(parts) >= 2:
         return ".".join(parts[-2:])
@@ -146,20 +125,46 @@ def all_known_domains():
     for resources in SECTOR_RESOURCES.values():
         for item in resources:
             domains[item["domain"]] = item
+    for domain, (name, _) in OTHER_OFFICIAL.items():
+        domains[domain] = {"name": name, "domain": domain, "url": f"https://www.{domain}"}
     return domains
 
 
 def looks_like_brand(host, brand_terms):
-    compact_host = host.replace("-", "").replace(".", "")
+    """Match brand names as whole words, so apollotyres.com is not flagged for 'apollo'."""
+    words = [w for w in re.split(r"[.\-]", host) if w]
+    words += [a + b for a, b in zip(words, words[1:])]
     for term in brand_terms:
-        compact_term = term.replace("-", "").replace(".", "")
-        if compact_term in compact_host:
-            return True
-        for label in host.split("."):
-            similarity = SequenceMatcher(None, label, compact_term).ratio()
-            if similarity >= 0.78:
+        term = term.replace("-", "")
+        for word in words:
+            if word == term:
+                return True
+            # brand glued to a bait word, e.g. amazonlogin
+            if word.startswith(term) and word[len(term):] in SUSPICIOUS_WORDS:
+                return True
+            # close misspelling
+            if len(term) >= 5 and SequenceMatcher(None, word, term).ratio() >= 0.85:
                 return True
     return False
+
+
+def is_public_host(host):
+    """False for localhost and private networks, so the server can't be used to probe them."""
+    try:
+        addresses = socket.getaddrinfo(host, None)
+        return all(ipaddress.ip_address(a[4][0].split("%")[0]).is_global for a in addresses)
+    except (OSError, ValueError):
+        return False
+
+
+class SafeRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not is_public_host(urlparse(newurl).hostname or ""):
+            return None
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+urlopen = build_opener(SafeRedirect).open
 
 
 def live_site_checks(normalized_url, host):
@@ -179,6 +184,10 @@ def live_site_checks(normalized_url, host):
         checks["notes"].append(f"Live DNS resolved to {ip_address}")
     except OSError:
         checks["notes"].append("Live DNS lookup failed")
+        return checks
+
+    if not is_public_host(host):
+        checks["notes"].append("Private or local address: live checks skipped")
         return checks
 
     parsed = urlparse(normalized_url)
@@ -275,7 +284,7 @@ def scan_link(raw_url, sector):
         risk_score += 28
         reasons.append(f"High-risk TLD detected .{tld_of(host)}")
 
-    if host.count(".") >= 3:
+    if host.count(".") >= 3 and not is_ip_address(host):
         risk_score += 12
         reasons.append("Too many subdomains can hide the real website")
 
@@ -288,7 +297,7 @@ def scan_link(raw_url, sector):
     for official_domain, item in known_domains.items():
         if base_domain == official_domain:
             continue
-        if looks_like_brand(host, BRAND_KEYWORDS.get(official_domain, [])):
+        if looks_like_brand(host, BRAND_KEYWORDS.get(official_domain) or OTHER_OFFICIAL.get(official_domain, ("", []))[1]):
             official_url = item["url"]
             risk_score += 55
             reasons.append(f"Possible brand impersonation of {item['name']}")
@@ -311,11 +320,16 @@ def scan_link(raw_url, sector):
 
     reasons.append("Heuristic scan flagged domain" if risk_score >= 30 else "Heuristic scan passed")
 
-    if official_url:
+    ml_probability = None
+    if MODEL is not None:
+        index = list(MODEL.classes_).index(0)  # 0 = phishing
+        probability = MODEL.predict_proba([extract_features(normalized)])[0][index]
+        ml_probability = round(float(probability) * 100)
+        risk_score = max(risk_score, min(ml_probability, 69))  # model alone: Suspicious at most
+
+    if official_url or risk_score >= 70:
         verdict = "Phishing"
-    elif risk_score >= 45:
-        verdict = "Suspicious"
-    elif risk_score >= 20:
+    elif risk_score >= (35 if ml_probability is not None else 20):
         verdict = "Suspicious"
     else:
         verdict = "Safe"
@@ -328,14 +342,19 @@ def scan_link(raw_url, sector):
         "recommendations": resources,
         "checked_url": normalized,
         "live_checks": live_checks,
+        "ml_probability": ml_probability,
     }
 
 
 @app.route("/scan", methods=["POST"])
+@login_required
 def scan_url():
     data = request.get_json(silent=True) or {}
     sector = (data.get("sector") or "").lower().strip()
     result = scan_link(data.get("url", ""), sector)
+    host = urlparse(result.get("checked_url", "")).hostname
+    if host and not is_ip_address(host):
+        result = add_domain_age(result, registered_domain(host_without_www(host)))
     SCAN_HISTORY.appendleft(
         {
             "time": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
@@ -349,6 +368,7 @@ def scan_url():
 
 
 @app.route("/history", methods=["GET"])
+@login_required
 def history():
     return jsonify(list(SCAN_HISTORY))
 
@@ -363,5 +383,8 @@ def health():
     return jsonify({"status": "ok"})
 
 
+register_extras(app, scan_link, login_required)
+
+
 if __name__ == "__main__":
-    app.run(debug=True, port=5000)
+    app.run(debug=os.getenv("FLASK_DEBUG") == "1", port=5000)

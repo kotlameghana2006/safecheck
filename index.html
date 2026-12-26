@@ -19,10 +19,16 @@
             <input type="text" id="user" placeholder="Enter username" autocomplete="username">
 
             <label for="pass">Password</label>
-            <input type="password" id="pass" placeholder="Enter password" autocomplete="current-password">
+            <input type="password" id="pass" placeholder="At least 8 characters" autocomplete="current-password">
 
-            <p id="login-error" class="form-error hidden">Please enter username and password.</p>
-            <button class="primary-btn" onclick="handleLogin()">Login</button>
+            <div id="confirm-group" class="hidden">
+                <label for="confirm">Confirm password</label>
+                <input type="password" id="confirm" placeholder="Re-enter password" autocomplete="new-password">
+            </div>
+
+            <p id="login-error" class="form-error hidden"></p>
+            <button id="auth-btn" class="primary-btn" onclick="handleAuth()">Sign in</button>
+            <button id="auth-switch" class="link-btn" onclick="toggleAuthMode()">New here? Create an account</button>
         </div>
     </section>
 
@@ -143,5 +149,7 @@
     </section>
 
     <script src="script.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js"></script>
+    <script src="extras.js"></script>
 </body>
 </html>
